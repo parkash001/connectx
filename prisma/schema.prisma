@@ -1,0 +1,271 @@
+// ConnectX Prisma Schema (SQLite for local zero-dependency development)
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id            String   @id @default(uuid())
+  customId      String   @unique // e.g. CX4583912
+  username      String   @unique // e.g. @john123
+  email         String   @unique
+  passwordHash  String
+  phoneNumber   String?  
+  role          String   @default("USER") // USER, ADMIN, MODERATOR
+  isVerified    Boolean  @default(false)
+  isTwoFactor   Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  profile          Profile?
+  settings         UserSettings?
+  sessions         Session[]
+  devices          Device[]
+  sentRequests     FriendRequest[] @relation("SentRequests")
+  receivedRequests FriendRequest[] @relation("ReceivedRequests")
+  friends          Friend[]        @relation("UserFriends")
+  friendOf         Friend[]        @relation("FriendUsers")
+  groupMemberships GroupMember[]
+  messages         Message[]
+  messageStatuses  MessageStatus[]
+  callsInitiated   Call[]          @relation("Caller")
+  callParticipants CallParticipant[]
+  notifications    Notification[]
+  blockedUsers     BlockedUser[]   @relation("Blocker")
+  blockedBy        BlockedUser[]   @relation("Blocked")
+  reportsMade      Report[]        @relation("Reporter")
+  stories          Story[]
+}
+
+model Profile {
+  id          String   @id @default(uuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  displayName String
+  bio         String?
+  avatarUrl   String?
+  coverUrl    String?
+  country     String?
+  website     String?
+  birthday    DateTime?
+  status      String   @default("OFFLINE")
+  lastSeen    DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model UserSettings {
+  id                 String  @id @default(uuid())
+  userId             String  @unique
+  user               User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  theme              String  @default("dark")
+  readReceipts       Boolean @default(true)
+  showLastSeen       Boolean @default(true)
+  showOnlineStatus   Boolean @default(true)
+  pushNotifications  Boolean @default(true)
+  soundEnabled       Boolean @default(true)
+  vibrationEnabled   Boolean @default(true)
+  autoDownloadMedia  Boolean @default(true)
+  disappearingTimer  Int     @default(0)
+}
+
+model FriendRequest {
+  id         String   @id @default(uuid())
+  senderId   String
+  sender     User     @relation("SentRequests", fields: [senderId], references: [id], onDelete: Cascade)
+  receiverId String
+  receiver   User     @relation("ReceivedRequests", fields: [receiverId], references: [id], onDelete: Cascade)
+  status     String   @default("PENDING")
+  createdAt  DateTime @default(now())
+
+  @@unique([senderId, receiverId])
+}
+
+model Friend {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation("UserFriends", fields: [userId], references: [id], onDelete: Cascade)
+  friendId  String
+  friend    User     @relation("FriendUsers", fields: [friendId], references: [id], onDelete: Cascade)
+  isBest    Boolean  @default(false)
+  isFav     Boolean  @default(false)
+  nickname  String?
+  createdAt DateTime @default(now())
+
+  @@unique([userId, friendId])
+}
+
+model Chat {
+  id          String   @id @default(uuid())
+  isGroup     Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  group       Group?
+  messages    Message[]
+}
+
+model Group {
+  id          String   @id @default(uuid())
+  chatId      String   @unique
+  chat        Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  avatarUrl   String?
+  inviteLink  String?  @unique
+  createdAt   DateTime @default(now())
+
+  members     GroupMember[]
+}
+
+model GroupMember {
+  id        String   @id @default(uuid())
+  groupId   String
+  group     Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      String   @default("USER")
+  joinedAt  DateTime @default(now())
+
+  @@unique([groupId, userId])
+}
+
+model Message {
+  id          String      @id @default(uuid())
+  chatId      String
+  chat        Chat        @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  senderId    String
+  sender      User        @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  type        String      @default("TEXT")
+  content     String?
+  isEdited    Boolean     @default(false)
+  isDeleted   Boolean     @default(false)
+  pinned      Boolean     @default(false)
+  replyToId   String?
+  replyTo     Message?    @relation("MessageReplies", fields: [replyToId], references: [id])
+  replies     Message[]   @relation("MessageReplies")
+  createdAt   DateTime    @default(now())
+
+  attachments Attachment[]
+  voiceNote   VoiceMessage?
+  statuses    MessageStatus[]
+}
+
+model MessageStatus {
+  id        String   @id @default(uuid())
+  messageId String
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status    String   @default("SENT")
+  updatedAt DateTime @updatedAt
+
+  @@unique([messageId, userId])
+}
+
+model Attachment {
+  id        String   @id @default(uuid())
+  messageId String
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  fileUrl   String
+  fileName  String
+  fileType  String
+  fileSize  Int
+  createdAt DateTime @default(now())
+}
+
+model VoiceMessage {
+  id        String   @id @default(uuid())
+  messageId String   @unique
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  audioUrl  String
+  duration  Int
+  waveform  String?
+  createdAt DateTime @default(now())
+}
+
+model Call {
+  id          String    @id @default(uuid())
+  callerId    String
+  caller      User      @relation("Caller", fields: [callerId], references: [id], onDelete: Cascade)
+  type        String    @default("VOICE")
+  status      String    @default("ANSWERED")
+  startedAt   DateTime  @default(now())
+  endedAt     DateTime?
+
+  participants CallParticipant[]
+}
+
+model CallParticipant {
+  id        String   @id @default(uuid())
+  callId    String
+  call      Call     @relation(fields: [callId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt  DateTime @default(now())
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  type      String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model BlockedUser {
+  id        String   @id @default(uuid())
+  blockerId String
+  blocker   User     @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockedId String
+  blocked   User     @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([blockerId, blockedId])
+}
+
+model Report {
+  id         String   @id @default(uuid())
+  reporterId String
+  reporter   User     @relation("Reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  targetType String
+  targetId   String
+  reason     String
+  createdAt  DateTime @default(now())
+}
+
+model Story {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mediaUrl  String
+  caption   String?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model Device {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pushToken String?
+  userAgent String?
+  ipAddress String?
+  createdAt DateTime @default(now())
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
